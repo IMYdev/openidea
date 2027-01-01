@@ -1,0 +1,35 @@
+name: Verify launch-built patch
+on:
+  push:
+    branches: [plugin-launch-built-verification]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_BUILD_JOBS: "4"
+jobs:
+  native-c3-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { version: 11 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run src/features/debugger/__tests__/pluginRunConfigType.test.ts src/features/run/pluginAttach.test.ts
+      - run: |
+          cargo test --locked -p ide-host --lib launch_built
+          cargo test --locked -p ide-host --test plugins api14_stage3_configurations_test_results_and_content_actions_use_real_exports
+      - name: C3 compiler
+        run: |
+          curl -fsSL https://github.com/c3lang/c3c/releases/download/v0.8.7/c3-linux-static.tar.gz -o "$RUNNER_TEMP/c3.tar.gz"
+          echo "97b06a58b980da272911ced271660174b61a712644fdf725f83e5d1d74c22a5b  $RUNNER_TEMP/c3.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/c3.tar.gz" -C "$RUNNER_TEMP"
+          echo "OPENIDEA_C3_SMOKE=$RUNNER_TEMP/c3/c3c" >> "$GITHUB_ENV"
+      - name: C3 native build-before-debug smoke
+        run: pnpm smoke smoke/debug.test.ts -t "plugin launch-built C3"
